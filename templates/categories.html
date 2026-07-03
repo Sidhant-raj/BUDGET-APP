@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Categories & Settings · Budgetly{% endblock %}
+{% block page_title %}Categories &amp; Settings{% endblock %}
+{% block page_sub %}Make Budgetly yours{% endblock %}
+
+{% block content %}
+<section class="section-block">
+  <div class="section-head">
+    <h2>Categories</h2>
+    <button class="btn-primary" id="add-cat-btn">+ New category</button>
+  </div>
+  <div class="card-grid" id="cat-grid"></div>
+</section>
+
+<section class="section-block">
+  <div class="section-head"><h2>Preferences</h2></div>
+  <div class="card settings-card">
+    <div class="settings-row">
+      <div>
+        <strong>Currency symbol</strong>
+        <p class="muted">Used across the whole app</p>
+      </div>
+      <input type="text" id="currency-input" maxlength="3" style="width:70px;text-align:center">
+    </div>
+    <div class="settings-row">
+      <div>
+        <strong>Appearance</strong>
+        <p class="muted">Switch between light and dark mode</p>
+      </div>
+      <button class="btn-ghost" id="settings-theme-toggle">Toggle theme</button>
+    </div>
+    <div class="settings-row">
+      <div>
+        <strong>Export your data</strong>
+        <p class="muted">Download all transactions as a CSV file</p>
+      </div>
+      <a href="/api/export/csv" class="btn-ghost">⬇ Export all</a>
+    </div>
+  </div>
+</section>
+
+<div id="cat-modal" class="modal-backdrop hidden">
+  <div class="modal">
+    <h3 id="cat-modal-title">New category</h3>
+    <input type="hidden" id="cat-id">
+    <input type="text" id="cat-name" placeholder="Category name" required>
+    <div class="qa-row">
+      <input type="text" id="cat-icon" placeholder="Emoji e.g. 🎯" maxlength="4">
+      <input type="color" id="cat-color" value="#6C5CE7">
+    </div>
+    <select id="cat-kind">
+      <option value="expense">Expense category</option>
+      <option value="income">Income category</option>
+    </select>
+    <input type="number" id="cat-limit" step="0.01" min="0" placeholder="Monthly limit (optional)">
+    <div class="modal-actions">
+      <button class="btn-ghost" id="cat-delete" style="margin-right:auto">Delete</button>
+      <button class="btn-ghost" id="cat-cancel">Cancel</button>
+      <button class="btn-primary" id="cat-save">Save</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/categories.js"></script>
+{% endblock %}

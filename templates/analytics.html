@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Analytics · Budgetly{% endblock %}
+{% block page_title %}Analytics{% endblock %}
+{% block page_sub %}Patterns behind your spending{% endblock %}
+
+{% block content %}
+<section class="analytics-grid">
+  <div class="card chart-card">
+    <h3>Spending by category</h3>
+    <div class="chart-wrap"><canvas id="chart-donut"></canvas></div>
+  </div>
+
+  <div class="card chart-card wide">
+    <h3>6-month trend</h3>
+    <div class="chart-wrap"><canvas id="chart-trend"></canvas></div>
+  </div>
+</section>
+
+<section class="section-block">
+  <div class="section-head">
+    <h2>Daily spending heatmap</h2>
+    <p class="section-hint">Darker squares mean bigger spending days this month</p>
+  </div>
+  <div class="card heatmap-card">
+    <div id="heatmap-grid" class="heatmap-grid"></div>
+    <div class="heatmap-legend">
+      <span>Less</span>
+      <span class="heat-swatch heat-0"></span>
+      <span class="heat-swatch heat-1"></span>
+      <span class="heat-swatch heat-2"></span>
+      <span class="heat-swatch heat-3"></span>
+      <span class="heat-swatch heat-4"></span>
+      <span>More</span>
+    </div>
+  </div>
+</section>
+
+<section class="section-block">
+  <div class="section-head">
+    <h2>Category leaderboard</h2>
+  </div>
+  <div class="card" id="leaderboard-card"></div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"></script>
+<script src="/static/js/analytics.js"></script>
+{% endblock %}

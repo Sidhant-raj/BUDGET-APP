@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{% block title %}Budgetly{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/static/css/style.css" />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/flatpickr/4.6.13/flatpickr.min.css"
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🪙</text></svg>"
+    />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark">🪙</span>
+          <span class="brand-name">Budgetly</span>
+        </div>
+
+        <nav class="nav">
+          <a
+            href="/"
+            class="nav-item {% if active == 'dashboard' %}active{% endif %}"
+          >
+            <span class="nav-icon">◎</span> Dashboard
+          </a>
+          <a
+            href="/transactions"
+            class="nav-item {% if active == 'transactions' %}active{% endif %}"
+          >
+            <span class="nav-icon">≣</span> Transactions
+          </a>
+          <a
+            href="/analytics"
+            class="nav-item {% if active == 'analytics' %}active{% endif %}"
+          >
+            <span class="nav-icon">◪</span> Analytics
+          </a>
+          <a
+            href="/categories"
+            class="nav-item {% if active == 'categories' %}active{% endif %}"
+          >
+            <span class="nav-icon">⚙</span> Categories &amp; Settings
+          </a>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="user-row">
+            <span class="user-avatar" id="user-avatar">?</span>
+            <span class="user-name" id="user-name">…</span>
+            <button id="logout-btn" class="logout-btn" title="Sign out">
+              ⏻
+            </button>
+          </div>
+          <button
+            id="theme-toggle"
+            class="theme-toggle"
+            title="Toggle dark mode"
+          >
+            <span id="theme-icon">🌙</span>
+            <span id="theme-label">Dark mode</span>
+          </button>
+        </div>
+      </aside>
+
+      <div class="main-col">
+        <header class="topbar">
+          <div class="topbar-title">
+            <h1>{% block page_title %}Dashboard{% endblock %}</h1>
+            <p class="topbar-sub">
+              {% block page_sub %}Your money, at a glance{% endblock %}
+            </p>
+          </div>
+          <div class="topbar-actions">
+            <div class="month-dropdown" id="month-dropdown">
+              <button
+                type="button"
+                class="month-dropdown-btn"
+                id="month-dropdown-btn"
+              >
+                Loading…
+              </button>
+              <div
+                class="month-dropdown-menu hidden"
+                id="month-dropdown-menu"
+              ></div>
+            </div>
+          </div>
+        </header>
+
+        <main class="content">{% block content %}{% endblock %}</main>
+      </div>
+    </div>
+    <div id="confirm-modal" class="modal-backdrop hidden">
+      <div class="modal">
+        <h3 id="confirm-title">Are you sure?</h3>
+        <p id="confirm-message" class="muted"></p>
+        <div class="modal-actions">
+          <button class="btn-ghost" id="confirm-cancel">Cancel</button>
+          <button class="btn-primary" id="confirm-ok">Delete</button>
+        </div>
+      </div>
+    </div>
+    <div id="toast" class="toast"></div>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/flatpickr/4.6.13/flatpickr.min.js"></script>
+    <script src="/static/js/common.js"></script>
+    {% block scripts %}{% endblock %}
+  </body>
+</html>

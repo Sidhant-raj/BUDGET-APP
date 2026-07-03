@@ -1,0 +1,4 @@
+__pycache__
+.session_secret
+budget.db
+venv

@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · Budgetly{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+{% block page_sub %}Your money, at a glance{% endblock %}
+
+{% block content %}
+<section class="hero-grid">
+
+  <div class="card ring-card">
+    <div class="ring-wrap">
+      <svg viewBox="0 0 220 220" class="ring-svg">
+        <circle cx="110" cy="110" r="94" class="ring-track"></circle>
+        <circle cx="110" cy="110" r="94" class="ring-fill" id="ring-fill"
+                stroke-dasharray="590" stroke-dashoffset="590"></circle>
+      </svg>
+      <div class="ring-center">
+        <span class="ring-label">Safe to spend / day</span>
+        <span class="ring-value" id="safe-per-day">₹0</span>
+        <span class="ring-sub" id="days-left-label">-- days left</span>
+      </div>
+    </div>
+    <div class="ring-footer">
+      <span class="health-pill" id="health-pill">--</span>
+      <span class="streak-pill" id="streak-pill">🔥 0 day streak</span>
+    </div>
+  </div>
+
+  <div class="stats-stack">
+    <div class="card stat-card">
+      <span class="stat-label">Monthly budget</span>
+      <span class="stat-value" id="stat-budget">₹0</span>
+      <button class="link-btn" id="edit-budget-btn">Edit budget →</button>
+    </div>
+    <div class="card stat-card">
+      <span class="stat-label">Spent so far</span>
+      <span class="stat-value stat-danger" id="stat-spent">₹0</span>
+      <span class="stat-hint" id="stat-percent">0% of budget used</span>
+    </div>
+    <div class="card stat-card">
+      <span class="stat-label">Remaining balance</span>
+      <span class="stat-value stat-good" id="stat-remaining">₹0</span>
+      <span class="stat-hint">Budget + income − spent</span>
+    </div>
+  </div>
+
+  <div class="card quickadd-card">
+    <h3>Quick add</h3>
+    <form id="quickadd-form" class="quickadd-form">
+      <div class="type-toggle" id="qa-type-toggle">
+        <button type="button" class="type-btn expense active" data-type="expense">Expense</button>
+        <button type="button" class="type-btn income" data-type="income">Income</button>
+      </div>
+      <input type="number" step="0.01" min="0.01" id="qa-amount" placeholder="Amount" class="big-amount-input" required>
+      <label class="field-label">Category</label>
+      <div class="cat-grid-wrap" id="qa-cat-grid"></div>
+      <input type="text" id="qa-desc" placeholder="Description (optional)">
+      <input type="date" id="qa-date" required>
+      <label class="checkbox-row">
+        <input type="checkbox" id="qa-recurring"> Repeats monthly
+      </label>
+      <button type="submit" class="btn-primary btn-lg">Add transaction</button>
+    </form>
+  </div>
+
+</section>
+
+<section class="section-block">
+  <div class="section-head">
+    <h2>Category budgets</h2>
+    <a href="/categories" class="link-btn">Manage categories →</a>
+  </div>
+  <div class="category-grid" id="category-progress-grid"></div>
+</section>
+
+<section class="section-block">
+  <div class="section-head">
+    <h2>Recent activity</h2>
+    <a href="/transactions" class="link-btn">View all →</a>
+  </div>
+  <div class="card recent-list" id="recent-list"></div>
+</section>
+
+<div id="budget-modal" class="modal-backdrop hidden">
+  <div class="modal">
+    <h3>Set monthly budget</h3>
+    <input type="number" id="budget-input" step="0.01" min="0" placeholder="Amount">
+    <div class="modal-actions">
+      <button class="btn-ghost" id="budget-cancel">Cancel</button>
+      <button class="btn-primary" id="budget-save">Save</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/dashboard.js"></script>
+{% endblock %}
