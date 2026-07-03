@@ -52,7 +52,7 @@ document.addEventListener("DOMContentLoaded", () => {
         username: document.getElementById("register-username").value,
         password: document.getElementById("register-password").value,
       });
-      window.location.href = "/";
+      window.location.href = "/onboarding";
     } catch (err) {
       errEl.textContent = err.message;
     }

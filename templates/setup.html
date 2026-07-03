@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Set up {{ month_label }} · Budgetly{% endblock %}
+{% block page_title %}Set up {{ month_label }}{% endblock %}
+{% block page_sub %}New month, fresh start — confirm your numbers{% endblock %}
+
+{% block content %}
+<script id="setup-data" type="application/json">{{ setup_data_json|safe }}</script>
+
+<section class="card setup-card">
+  <p class="setup-intro muted">
+    A new month just began. Confirm your monthly budget and savings goal below —
+    your recurring payments carry over automatically, so nothing to re-add there.
+  </p>
+
+  <div class="setup-field">
+    <label class="field-label" for="setup-budget">Monthly budget for {{ month_label }}</label>
+    <div class="onboard-field">
+      <span class="onboard-currency">₹</span>
+      <input type="number" id="setup-budget" step="0.01" min="0" placeholder="Amount" required>
+    </div>
+  </div>
+
+  <div class="setup-field">
+    <label class="field-label" for="setup-savings">Savings goal</label>
+    <div class="onboard-field">
+      <span class="onboard-currency">₹</span>
+      <input type="number" id="setup-savings" step="0.01" min="0" placeholder="Amount">
+    </div>
+  </div>
+
+  <div class="setup-recurring-row">
+    <span class="setup-rec-label">🔁 Recurring carry-over</span>
+    <span class="setup-rec-amt" id="setup-rec-amt">₹0 / month</span>
+  </div>
+
+  <button class="btn-primary btn-lg setup-save" id="setup-save">Start {{ month_label }} →</button>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/setup.js"></script>
+{% endblock %}

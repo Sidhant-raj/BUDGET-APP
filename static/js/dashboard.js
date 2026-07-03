@@ -39,34 +39,62 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  function healthColor(health) {
-    return { good: "var(--good)", warning: "var(--warning)", over: "var(--danger)", none: "var(--surface-2)" }[health];
-  }
-
   async function loadSummary() {
     const month = Budgetly.getMonth();
     const s = await Budgetly.api(`/api/summary?month=${month}`);
 
     document.getElementById("stat-budget").textContent = Budgetly.fmt(s.budget);
     document.getElementById("stat-spent").textContent = Budgetly.fmt(s.spent);
-    document.getElementById("stat-remaining").textContent = Budgetly.fmt(s.remaining);
+    document.getElementById("stat-recurring").textContent = Budgetly.fmt(s.recurring_remaining);
+    document.getElementById("stat-recurring-hint").textContent =
+      `of ${Budgetly.fmt(s.recurring_committed)} committed`;
+    const recTotal = Number(s.recurring_committed) || 0;
+    const recPaid = Number(s.recurring_applied) || 0;
+    const recPaidPct = recTotal > 0 ? Math.min((recPaid / recTotal) * 100, 100) : 0;
+    document.getElementById("rec-paid-bar").style.width = `${recPaidPct}%`;
+    // Remaining = budget − recurring − savings − discretionary spent (the free pool left to spend).
+    document.getElementById("stat-remaining").textContent = Budgetly.fmt(s.remaining_free);
     document.getElementById("stat-percent").textContent = `${s.percent_used}% of budget used`;
     document.getElementById("safe-per-day").textContent = Budgetly.fmt(s.safe_per_day);
     document.getElementById("days-left-label").textContent = `${s.days_left} day${s.days_left === 1 ? "" : "s"} left`;
     document.getElementById("streak-pill").textContent = `🔥 ${s.streak} day streak`;
 
-    const pill = document.getElementById("health-pill");
-    pill.className = `health-pill ${s.health}`;
-    pill.textContent = { good: "On track", warning: "Getting close", over: "Over budget", none: "No budget set" }[s.health];
-
+    // Daily color-coding: ring colour keys off fixed_daily vs today's spend.
+    const statusEl = document.getElementById("day-status-pill");
     const ring = document.getElementById("ring-fill");
-    const pct = Math.min(s.percent_used, 100) / 100;
-    ring.style.stroke = healthColor(s.health);
+    const ringVal = document.getElementById("safe-per-day");
+    const status = s.day_status || "none";
+    statusEl.className = `day-status-pill ${status}`;
+    statusEl.textContent = {
+      over: `Over today's ₹${Number(s.fixed_daily || 0).toLocaleString()} allowance`,
+      same: "On pace today",
+      under: "Under today — nice",
+      none: "Set a budget to begin",
+    }[status];
+    ring.className = `ring-fill is-${status}`;
+    ringVal.className = `ring-value is-${status}`;
+
+    // Ring fill = how much of today's fixed allowance has been used.
+    let frac = 0;
+    if (s.fixed_daily > 0) frac = Math.min(s.today_discretionary / s.fixed_daily, 1);
     requestAnimationFrame(() => {
-      ring.style.strokeDashoffset = RING_CIRC * (1 - pct);
+      ring.style.strokeDashoffset = RING_CIRC * (1 - frac);
     });
 
+    renderSavings(s);
     renderRecent(s.recent);
+  }
+
+  function renderSavings(s) {
+    const stat = document.getElementById("savings-stat");
+    // Hide the savings stat entirely if the user has no goal (optional feature).
+    if (!s.savings_goal || s.savings_goal <= 0) {
+      stat.style.display = "none";
+      return;
+    }
+    stat.style.display = "";
+    // Just the amount being set aside this month + an edit button.
+    document.getElementById("stat-savings").textContent = Budgetly.fmt(s.savings_goal);
   }
 
   function renderRecent(items) {
@@ -172,6 +200,25 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     modal.classList.add("hidden");
     Budgetly.toast("Budget updated 💰");
+    refreshAll();
+  });
+
+  // ---- Savings modal ----
+  const savingsModal = document.getElementById("savings-modal");
+  document.getElementById("edit-savings-btn").addEventListener("click", async () => {
+    const s = await Budgetly.api("/api/savings");
+    document.getElementById("savings-input").value = s.savings_goal || "";
+    savingsModal.classList.remove("hidden");
+  });
+  document.getElementById("savings-cancel").addEventListener("click", () => savingsModal.classList.add("hidden"));
+  document.getElementById("savings-save").addEventListener("click", async () => {
+    const savings_goal = Number(document.getElementById("savings-input").value || 0);
+    await Budgetly.api("/api/savings", {
+      method: "POST",
+      body: JSON.stringify({ savings_goal }),
+    });
+    savingsModal.classList.add("hidden");
+    Budgetly.toast("Savings goal updated 🎯");
     refreshAll();
   });
 

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Recurring · Budgetly{% endblock %}
+{% block page_title %}Recurring{% endblock %}
+{% block page_sub %}Your monthly commitments, tracked{% endblock %}
+
+{% block content %}
+<section class="card recurring-summary">
+  <div class="rec-stat">
+    <span class="rec-stat-label">Committed / month</span>
+    <span class="rec-stat-value" id="rec-total">₹0</span>
+    <span class="rec-stat-hint" id="rec-count">0 payments</span>
+  </div>
+  <div class="rec-divider"></div>
+  <div class="rec-stat">
+    <span class="rec-stat-label">Paid this month</span>
+    <span class="rec-stat-value stat-good" id="rec-paid">₹0</span>
+    <span class="rec-stat-hint" id="rec-paid-count">0 of 0 done</span>
+  </div>
+  <div class="rec-divider"></div>
+  <div class="rec-stat">
+    <span class="rec-stat-label">Upcoming</span>
+    <span class="rec-stat-value stat-danger" id="rec-pending">₹0</span>
+    <span class="rec-stat-hint" id="rec-pending-count">0 to go</span>
+  </div>
+</section>
+
+<section class="card table-card">
+  <table class="tx-table">
+    <thead>
+      <tr>
+        <th>Date</th>
+        <th>Category</th>
+        <th>Description</th>
+        <th class="right">Amount</th>
+        <th>Status</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody id="rec-tbody"></tbody>
+  </table>
+  <p id="rec-empty" class="empty-state hidden">
+    No recurring payments set up. Add a transaction with “Repeats monthly”
+    checked, or configure them during onboarding 🔁
+  </p>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/recurring.js"></script>
+{% endblock %}

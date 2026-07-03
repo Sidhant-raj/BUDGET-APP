@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Welcome · Budgetly</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🪙</text></svg>">
+</head>
+<body>
+
+<div class="onboard-shell">
+  <div class="onboard-card">
+    <div class="onboard-brand">
+      <span class="brand-mark">🪙</span>
+      <span class="brand-name">Budgetly</span>
+    </div>
+
+    <div class="onboard-progress">
+      <div class="onboard-progress-bar"><span id="progress-fill"></span></div>
+      <div class="onboard-steps" id="step-dots">
+        <span class="step-dot active" data-step="1">1</span>
+        <span class="step-dot" data-step="2">2</span>
+        <span class="step-dot" data-step="3">3</span>
+      </div>
+    </div>
+
+    <!-- Step 1: Budget -->
+    <section class="onboard-step active" data-step="1">
+      <h2>Let's set your monthly budget</h2>
+      <p class="onboard-sub">How much do you want to spend in a month? This is the total pool your daily allowance is carved out of.</p>
+      <div class="onboard-field">
+        <span class="onboard-currency" id="cur-1">₹</span>
+        <input type="number" id="budget-input" min="0" step="0.01" placeholder="25000" autocomplete="off">
+      </div>
+      <div class="onboard-actions">
+        <button type="button" class="btn-primary btn-lg" id="next-1">Continue →</button>
+      </div>
+    </section>
+
+    <!-- Step 2: Recurring spends -->
+    <section class="onboard-step" data-step="2">
+      <h2>Any recurring spends?</h2>
+      <p class="onboard-sub">Rent, investments, subscriptions… These are committed each month before your daily allowance is calculated. Pick a category, set an amount and the day it lands. <strong>All optional — leave an amount blank to skip it.</strong></p>
+
+      <div id="recurring-list" class="recurring-list"></div>
+      <button type="button" class="recurring-add" id="add-recurring">+ Add another recurring spend</button>
+
+      <div class="onboard-actions">
+        <button type="button" class="btn-ghost" id="back-2">← Back</button>
+        <button type="button" class="btn-primary btn-lg" id="next-2">Continue →</button>
+      </div>
+    </section>
+
+    <!-- Step 3: Savings -->
+    <section class="onboard-step" data-step="3">
+      <h2>Want to save each month?</h2>
+      <p class="onboard-sub">Set a savings target. It's set aside from your budget before your daily allowance is calculated. <strong>Optional.</strong></p>
+      <div class="onboard-field">
+        <span class="onboard-currency" id="cur-3">₹</span>
+        <input type="number" id="savings-input" min="0" step="0.01" placeholder="5000" autocomplete="off">
+      </div>
+      <div class="onboard-summary" id="onboard-summary"></div>
+      <div class="onboard-actions">
+        <button type="button" class="btn-ghost" id="back-3">← Back</button>
+        <button type="button" class="btn-primary btn-lg" id="finish">Finish setup ✨</button>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+<script>
+  document.documentElement.setAttribute("data-theme", localStorage.getItem("budgetly_theme") || "light");
+  window.__ONBOARD_CATEGORIES__ = {{ categories | tojson }};
+  window.__CURRENCY__ = localStorage.getItem("budgetly_currency") || "₹";
+</script>
+<script src="/static/js/common.js"></script>
+<script src="/static/js/onboarding.js"></script>
+</body>
+</html>

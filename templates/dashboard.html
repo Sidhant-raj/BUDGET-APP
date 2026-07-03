@@ -10,7 +10,7 @@
     <div class="ring-wrap">
       <svg viewBox="0 0 220 220" class="ring-svg">
         <circle cx="110" cy="110" r="94" class="ring-track"></circle>
-        <circle cx="110" cy="110" r="94" class="ring-fill" id="ring-fill"
+        <circle cx="110" cy="110" r="94" class="ring-fill is-none" id="ring-fill"
                 stroke-dasharray="590" stroke-dashoffset="590"></circle>
       </svg>
       <div class="ring-center">
@@ -20,26 +20,50 @@
       </div>
     </div>
     <div class="ring-footer">
-      <span class="health-pill" id="health-pill">--</span>
+      <span class="day-status-pill" id="day-status-pill">--</span>
       <span class="streak-pill" id="streak-pill">🔥 0 day streak</span>
+    </div>
+    <div class="ring-legend">
+      <span><i class="lg-under"></i> Under</span>
+      <span><i class="lg-same"></i> On pace</span>
+      <span><i class="lg-over"></i> Over</span>
     </div>
   </div>
 
-  <div class="stats-stack">
-    <div class="card stat-card">
-      <span class="stat-label">Monthly budget</span>
-      <span class="stat-value" id="stat-budget">₹0</span>
-      <button class="link-btn" id="edit-budget-btn">Edit budget →</button>
+  <div class="hero-middle">
+    <div class="stats-grid">
+      <div class="card stat-card">
+        <span class="stat-label">Monthly budget</span>
+        <span class="stat-value" id="stat-budget">₹0</span>
+        <button class="link-btn" id="edit-budget-btn">Edit budget →</button>
+      </div>
+      <div class="card stat-card">
+        <span class="stat-label">Spent so far</span>
+        <span class="stat-value stat-danger" id="stat-spent">₹0</span>
+        <span class="stat-hint" id="stat-percent">0% of budget used</span>
+      </div>
+      <div class="card stat-card">
+        <span class="stat-label">Remaining balance</span>
+        <span class="stat-value stat-good" id="stat-remaining">₹0</span>
+        <span class="stat-hint">Budget − savings − pending recurring − spent</span>
+      </div>
+      <div class="card stat-card rec-left-card">
+        <span class="stat-label">🔁 Recurring left</span>
+        <span class="stat-value stat-recurring" id="stat-recurring">₹0</span>
+        <span class="stat-hint" id="stat-recurring-hint">of ₹0 committed</span>
+        <div class="mini-bar"><div class="mini-bar-fill" id="rec-paid-bar"></div></div>
+      </div>
     </div>
-    <div class="card stat-card">
-      <span class="stat-label">Spent so far</span>
-      <span class="stat-value stat-danger" id="stat-spent">₹0</span>
-      <span class="stat-hint" id="stat-percent">0% of budget used</span>
-    </div>
-    <div class="card stat-card">
-      <span class="stat-label">Remaining balance</span>
-      <span class="stat-value stat-good" id="stat-remaining">₹0</span>
-      <span class="stat-hint">Budget + income − spent</span>
+
+    <div class="card savings-stat" id="savings-stat">
+      <div class="savings-info">
+        <span class="stat-label">🎯 Saving this month</span>
+        <span class="stat-hint">Set aside from this month's budget</span>
+      </div>
+      <div class="savings-right">
+        <span class="stat-value stat-teal" id="stat-savings">₹0</span>
+        <button class="link-btn" id="edit-savings-btn">Edit →</button>
+      </div>
     </div>
   </div>
 
@@ -87,6 +111,18 @@
     <div class="modal-actions">
       <button class="btn-ghost" id="budget-cancel">Cancel</button>
       <button class="btn-primary" id="budget-save">Save</button>
+    </div>
+  </div>
+</div>
+
+<div id="savings-modal" class="modal-backdrop hidden">
+  <div class="modal">
+    <h3>Monthly savings goal</h3>
+    <p class="muted">Set aside before your daily allowance is calculated. Set to 0 to hide the Savings tab.</p>
+    <input type="number" id="savings-input" step="0.01" min="0" placeholder="Amount">
+    <div class="modal-actions">
+      <button class="btn-ghost" id="savings-cancel">Cancel</button>
+      <button class="btn-primary" id="savings-save">Save</button>
     </div>
   </div>
 </div>

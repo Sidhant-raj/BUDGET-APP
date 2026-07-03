@@ -2,8 +2,8 @@ import hashlib
 import os
 import sqlite3
 from pathlib import Path
-from contextlib import contextmanager
 from datetime import date
+from contextlib import contextmanager
 
 DB_PATH = Path(__file__).parent / "budget.db"
 
@@ -56,16 +56,37 @@ CREATE TABLE IF NOT EXISTS settings (
     PRIMARY KEY (user_id, key),
     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT
+);
+
+-- Records a user explicitly undoing a recurring payment for a given month,
+-- identified by the template's content (not its row id, to match the
+-- content-based dedup used everywhere else recurring copies are matched).
+-- apply_recurring checks this before (re)materialising a copy, so an undo
+-- sticks instead of being silently recreated on the next page load.
+CREATE TABLE IF NOT EXISTS recurring_skips (
+    user_id INTEGER NOT NULL,
+    category_id INTEGER NOT NULL,
+    description TEXT NOT NULL,
+    amount REAL NOT NULL,
+    month TEXT NOT NULL,
+    PRIMARY KEY (user_id, category_id, description, amount, month),
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
 """
 
 DEFAULT_CATEGORIES = [
+    ("Housing Rent",  "🏠", "#A8E063", "expense", 1),
+    ("Investment",    "📈", "#00C896", "expense", 1),
     ("Food",          "🍔", "#FF6B6B", "expense", 1),
     ("Transport",     "🚗", "#3AB0FF", "expense", 1),
     ("Health",        "🏥", "#00D9A3", "expense", 1),
     ("Shopping",      "🛍️", "#FF6FA5", "expense", 1),
     ("Movies",         "🎬", "#FFB020", "expense", 1),
     ("Bills",         "💡", "#5C6AC4", "expense", 1),
-    ("Housing",       "🏠", "#A8E063", "expense", 1),
     ("Other",         "📦", "#6B6B7B", "expense", 1),
     ("Income",        "💰", "#00D9A3", "income", 1),
 ]
@@ -73,6 +94,7 @@ DEFAULT_CATEGORIES = [
 DEFAULT_SETTINGS = {
     "currency": "₹",
     "theme": "light",
+    "savings_goal": "0",
 }
 
 
@@ -88,9 +110,45 @@ def get_conn():
         conn.close()
 
 
+def _get_meta(conn, key, default=None):
+    row = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def _set_meta(conn, key, value):
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES (?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        (key, value),
+    )
+
+
 def init_db():
     with get_conn() as conn:
         conn.executescript(SCHEMA)
+        # Versioned migrations. v1: mark every user that already existed before
+        # the onboarding feature as onboarded, so they are not forced through it.
+        version = int(_get_meta(conn, "schema_version", "0") or 0)
+        if version < 1:
+            conn.execute(
+                "INSERT OR IGNORE INTO settings (user_id, key, value) "
+                "SELECT id, 'onboarded', '1' FROM users"
+            )
+            _set_meta(conn, "schema_version", "1")
+        if version < 2:
+            # v2: per-month setup tracking. Seed setup_month for users who
+            # were already onboarded before this feature shipped, using the
+            # current month, so they are not immediately forced through a
+            # setup screen for a month they have already been using. New
+            # users get setup_month set during onboarding instead.
+            this_month = date.today().strftime("%Y-%m")
+            conn.execute(
+                "INSERT OR IGNORE INTO settings (user_id, key, value) "
+                "SELECT user_id, 'setup_month', ? FROM settings "
+                "WHERE key='onboarded' AND value='1'",
+                (this_month,),
+            )
+            _set_meta(conn, "schema_version", "2")
 
 
 # ---------------------------------------------------------------------------
@@ -121,7 +179,6 @@ def seed_defaults_for_user(conn, user_id: int):
         conn.execute(
             "INSERT OR IGNORE INTO settings (user_id, key, value) VALUES (?, ?, ?)", (user_id, k, v)
         )
-    month = date.today().strftime("%Y-%m")
-    conn.execute(
-        "INSERT OR IGNORE INTO budgets (user_id, month, amount) VALUES (?, ?, ?)", (user_id, month, 25000)
-    )
+    # NOTE: no default budget is inserted — new users are guided through the
+    # onboarding flow, where they set their monthly budget, recurring spends
+    # and savings goal. The onboarding completion flips the `onboarded` flag.
