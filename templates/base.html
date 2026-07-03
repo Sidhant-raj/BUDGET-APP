@@ -10,10 +10,7 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/static/css/style.css" />
-    <link
-      rel="stylesheet"
-      href="https://cdnjs.cloudflare.com/ajax/libs/flatpickr/4.6.13/flatpickr.min.css"
-    />
+    <link rel="stylesheet" href="/static/vendor/flatpickr.min.css" />
     <link
       rel="icon"
       href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🪙</text></svg>"
@@ -32,31 +29,39 @@
             href="/"
             class="nav-item {% if active == 'dashboard' %}active{% endif %}"
           >
-            <span class="nav-icon">◎</span> Dashboard
+            <span class="nav-icon">◎</span>
+            <span class="nav-label">Dashboard</span>
           </a>
           <a
             href="/transactions"
             class="nav-item {% if active == 'transactions' %}active{% endif %}"
           >
-            <span class="nav-icon">≣</span> Transactions
+            <span class="nav-icon">≣</span>
+            <span class="nav-label">Transactions</span>
           </a>
           <a
             href="/recurring"
             class="nav-item {% if active == 'recurring' %}active{% endif %}"
           >
-            <span class="nav-icon">🔁</span> Recurring
+            <span class="nav-icon">🔁</span>
+            <span class="nav-label">Recurring</span>
           </a>
           <a
             href="/analytics"
             class="nav-item {% if active == 'analytics' %}active{% endif %}"
           >
-            <span class="nav-icon">◪</span> Analytics
+            <span class="nav-icon">◪</span>
+            <span class="nav-label">Analytics</span>
           </a>
           <a
             href="/categories"
             class="nav-item {% if active == 'categories' %}active{% endif %}"
           >
-            <span class="nav-icon">⚙</span> Categories &amp; Settings
+            <span class="nav-icon">⚙</span>
+            <span class="nav-label"
+              ><span class="nav-label-full">Categories &amp; Settings</span
+              ><span class="nav-label-short">Settings</span></span
+            >
           </a>
         </nav>
 
@@ -118,7 +123,7 @@
       </div>
     </div>
     <div id="toast" class="toast"></div>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/flatpickr/4.6.13/flatpickr.min.js"></script>
+    <script src="/static/vendor/flatpickr.min.js"></script>
     <script src="/static/js/common.js"></script>
     {% block scripts %}{% endblock %}
   </body>

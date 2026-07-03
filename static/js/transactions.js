@@ -66,12 +66,12 @@ document.addEventListener("DOMContentLoaded", () => {
       .map(
         (t) => `
       <tr>
-        <td>${t.date}</td>
-        <td><span class="tx-cat-chip"><span class="tx-cat-dot" style="background:${t.cat_color}"></span>${t.cat_icon} ${t.cat_name}</span></td>
-        <td>${t.description || "<span style='color:var(--text-muted)'>—</span>"}${t.is_recurring ? " 🔁" : ""}</td>
-        <td style="text-transform:capitalize">${t.type}</td>
-        <td class="right tx-amount ${t.type}">${t.type === "expense" ? "-" : "+"}${Budgetly.fmt(t.amount)}</td>
-        <td>
+        <td class="cell-date">${t.date}</td>
+        <td class="cell-cat">${Budgetly.catChip(t)}</td>
+        <td class="cell-desc">${t.description || "<span style='color:var(--text-muted)'>—</span>"}${t.is_recurring ? " 🔁" : ""}</td>
+        <td class="cell-type" style="text-transform:capitalize">${t.type}</td>
+        <td class="cell-amount right">${Budgetly.amountCell(t)}</td>
+        <td class="cell-actions">
           <div class="row-actions">
             <button class="icon-btn edit-btn" data-id="${t.id}" title="Edit">✎</button>
             <button class="icon-btn del-btn" data-id="${t.id}" title="Delete">🗑</button>

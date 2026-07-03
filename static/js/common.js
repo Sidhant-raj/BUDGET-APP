@@ -380,6 +380,16 @@ const Budgetly = (() => {
     initLogout();
   });
 
+  // Shared row-cell renderers for the transactions/recurring tables.
+  function catChip(t) {
+    return `<span class="tx-cat-chip"><span class="tx-cat-dot" style="background:${t.cat_color}"></span>${t.cat_icon} ${t.cat_name}</span>`;
+  }
+
+  function amountCell(t) {
+    const sign = t.type === "income" ? "+" : "-";
+    return `<span class="tx-amount ${t.type}">${sign}${fmt(t.amount)}</span>`;
+  }
+
   return {
     fmt,
     api,
@@ -393,5 +403,8 @@ const Budgetly = (() => {
     initCategoryGrid,
     confirm: confirmDialog,
     initCustomSelect,
+    catChip,
+    amountCell,
+    CREATE_COLORS,
   };
 })();

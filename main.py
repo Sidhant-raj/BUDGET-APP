@@ -107,7 +107,6 @@ class BudgetIn(BaseModel):
 class SettingsIn(BaseModel):
     currency: str | None = None
     theme: str | None = None
-    savings_goal: float | None = None
 
 
 class OnboardingRecurringItem(BaseModel):
@@ -119,18 +118,16 @@ class OnboardingRecurringItem(BaseModel):
     day: int | None = None  # day of month the recurring charge lands
 
 
-class OnboardingIn(BaseModel):
+class SetupIn(BaseModel):
     budget: float = Field(ge=0)
     savings_goal: float = Field(default=0, ge=0)
+
+
+class OnboardingIn(SetupIn):
     recurring: list[OnboardingRecurringItem] = Field(default_factory=list)
 
 
 class SavingsIn(BaseModel):
-    savings_goal: float = Field(default=0, ge=0)
-
-
-class SetupIn(BaseModel):
-    budget: float = Field(ge=0)
     savings_goal: float = Field(default=0, ge=0)
 
 
@@ -179,43 +176,104 @@ def get_setting(conn, user_id: int, key: str, default=""):
     return row["value"] if row else default
 
 
+def set_setting(conn, user_id: int, key: str, value):
+    conn.execute(
+        "INSERT INTO settings (user_id, key, value) VALUES (?, ?, ?) "
+        "ON CONFLICT(user_id, key) DO UPDATE SET value=excluded.value",
+        (user_id, key, str(value)),
+    )
+
+
+def set_budget(conn, user_id: int, month: str, amount: float):
+    conn.execute(
+        "INSERT INTO budgets (user_id, month, amount) VALUES (?, ?, ?) "
+        "ON CONFLICT(user_id, month) DO UPDATE SET amount=excluded.amount",
+        (user_id, month, amount),
+    )
+
+
+def set_savings_goal(conn, user_id: int, value: float):
+    set_setting(conn, user_id, "savings_goal", max(value or 0, 0))
+
+
+def scheduled_day(template_date: str, month: str) -> int:
+    """Day-of-month a recurring template lands in the given month, clamped to
+    the month's length (a template on the 31st lands on Feb 28)."""
+    return min(int(template_date.split("-")[2]), days_in_month(month))
+
+
+def find_recurring_copy(conn, user_id: int, template, month: str):
+    """This month's materialised copy of a recurring template, if any.
+    Copies are matched by content (category + description + amount) — the
+    same key apply_recurring uses for dedup."""
+    return conn.execute(
+        "SELECT id, date FROM transactions "
+        "WHERE user_id=? AND category_id=? AND description=? AND amount=? AND is_recurring=0 AND date LIKE ?",
+        (user_id, template["category_id"], template["description"], template["amount"], f"{month}%"),
+    ).fetchone()
+
+
+def add_recurring_skip(conn, user_id: int, template, month: str):
+    conn.execute(
+        "INSERT INTO recurring_skips (user_id, category_id, description, amount, month) VALUES (?,?,?,?,?) "
+        "ON CONFLICT(user_id, category_id, description, amount, month) DO NOTHING",
+        (user_id, template["category_id"], template["description"], template["amount"], month),
+    )
+
+
+def clear_recurring_skip(conn, user_id: int, template, month: str):
+    conn.execute(
+        "DELETE FROM recurring_skips WHERE user_id=? AND category_id=? AND description=? AND amount=? AND month=?",
+        (user_id, template["category_id"], template["description"], template["amount"], month),
+    )
+
+
 def apply_recurring(conn, user_id: int, month: str):
     # Never materialise recurring copies for a month before the account
     # existed — otherwise viewing/requesting a stale or out-of-range month
     # (e.g. leftover localStorage state) can spawn phantom transactions.
-    if month < account_start_month(conn, user_id):
+    # (A month >= the current one can't predate the account, so the lookup
+    # is only needed for past months.)
+    if month < current_month() and month < account_start_month(conn, user_id):
         return
-    today = date.today()
+    today_str = date.today().strftime("%Y-%m-%d")
     recs = conn.execute(
         "SELECT * FROM transactions WHERE user_id=? AND is_recurring=1", (user_id,)
     ).fetchall()
-    seen_desc = set()
+    # Skips ("marked unpaid") and already-materialised copies for the month,
+    # prefetched once and keyed by content — the template identity key.
+    skips = {
+        (r["category_id"], r["description"], r["amount"])
+        for r in conn.execute(
+            "SELECT category_id, description, amount FROM recurring_skips WHERE user_id=? AND month=?",
+            (user_id, month),
+        )
+    }
+    existing = {
+        (r["category_id"], r["description"], r["amount"])
+        for r in conn.execute(
+            "SELECT category_id, description, amount FROM transactions "
+            "WHERE user_id=? AND is_recurring=0 AND date LIKE ?",
+            (user_id, f"{month}%"),
+        )
+    }
+    seen = set()
     for r in recs:
         key = (r["category_id"], r["description"], r["amount"])
-        if key in seen_desc:
+        if key in seen:
             continue
-        seen_desc.add(key)
-        skipped = conn.execute(
-            "SELECT 1 FROM recurring_skips WHERE user_id=? AND category_id=? AND description=? AND amount=? AND month=?",
-            (user_id, r["category_id"], r["description"], r["amount"], month),
-        ).fetchone()
-        if skipped:
+        seen.add(key)
+        if key in skips:
             # The user explicitly marked this month's payment unpaid — don't
             # silently recreate it just because it's past its due date.
             continue
-        day = min(int(r["date"].split("-")[2]), days_in_month(month))
-        target_date = f"{month}-{day:02d}"
-        if target_date > today.strftime("%Y-%m-%d"):
+        target_date = f"{month}-{scheduled_day(r['date'], month):02d}"
+        if target_date > today_str:
             continue
         # Dedup across the whole month (not just the scheduled day): if a copy
         # already exists in this month — e.g. the user marked it paid early on
         # a different day — don't insert a second one on the scheduled date.
-        exists = conn.execute(
-            "SELECT id FROM transactions WHERE user_id=? AND category_id=? AND description=? AND amount=? "
-            "AND is_recurring=0 AND date LIKE ?",
-            (user_id, r["category_id"], r["description"], r["amount"], f"{month}%"),
-        ).fetchone()
-        if not exists:
+        if key not in existing:
             conn.execute(
                 "INSERT INTO transactions (user_id, category_id, amount, description, date, type, is_recurring) "
                 "VALUES (?,?,?,?,?,?,0)",
@@ -242,28 +300,30 @@ def recurring_committed(conn, user_id: int, kind: str = "expense") -> float:
     return row["s"]
 
 
-def recurring_applied_on_day(conn, user_id: int, day_str: str) -> float:
-    """Amount of recurring *copies* that landed on a specific date."""
-    row = conn.execute(
-        "SELECT COALESCE(SUM(t.amount),0) s FROM transactions t "
-        "JOIN transactions r ON r.user_id=t.user_id AND r.is_recurring=1 "
-        "  AND r.category_id=t.category_id AND r.description=t.description AND r.amount=t.amount "
-        "WHERE t.user_id=? AND t.is_recurring=0 AND t.type='expense' AND t.date=?",
-        (user_id, day_str),
-    ).fetchone()
-    return row["s"]
-
-
-def recurring_applied_in_month(conn, user_id: int, month: str) -> float:
-    """Amount of recurring *copies* that have landed in the given month."""
+def recurring_applied(conn, user_id: int, date_like: str) -> float:
+    """Amount of recurring *copies* (expense) whose date matches the given
+    LIKE pattern — pass '2026-07-03' for one day or '2026-07%' for a month."""
     row = conn.execute(
         "SELECT COALESCE(SUM(t.amount),0) s FROM transactions t "
         "JOIN transactions r ON r.user_id=t.user_id AND r.is_recurring=1 "
         "  AND r.category_id=t.category_id AND r.description=t.description AND r.amount=t.amount "
         "WHERE t.user_id=? AND t.is_recurring=0 AND t.type='expense' AND t.date LIKE ?",
-        (user_id, f"{month}%"),
+        (user_id, date_like),
     ).fetchone()
     return row["s"]
+
+
+def recurring_applied_by_day(conn, user_id: int, month: str) -> dict:
+    """Per-day totals of recurring *copies* (expense) in a month, one query."""
+    rows = conn.execute(
+        "SELECT t.date d, COALESCE(SUM(t.amount),0) s FROM transactions t "
+        "JOIN transactions r ON r.user_id=t.user_id AND r.is_recurring=1 "
+        "  AND r.category_id=t.category_id AND r.description=t.description AND r.amount=t.amount "
+        "WHERE t.user_id=? AND t.is_recurring=0 AND t.type='expense' AND t.date LIKE ? "
+        "GROUP BY t.date",
+        (user_id, f"{month}%"),
+    ).fetchall()
+    return {r["d"]: r["s"] for r in rows}
 
 
 def get_savings_goal(conn, user_id: int) -> float:
@@ -284,11 +344,7 @@ def get_setup_month(conn, user_id: int) -> str:
 
 
 def set_setup_month(conn, user_id: int, month: str):
-    conn.execute(
-        "INSERT INTO settings (user_id, key, value) VALUES (?, ?, ?) "
-        "ON CONFLICT(user_id, key) DO UPDATE SET value=excluded.value",
-        (user_id, "setup_month", month),
-    )
+    set_setting(conn, user_id, "setup_month", month)
 
 
 def require_onboarding_redirect(conn, uid: int):
@@ -299,6 +355,16 @@ def require_onboarding_redirect(conn, uid: int):
     if get_setup_month(conn, uid) != current_month():
         return RedirectResponse("/setup")
     return None
+
+
+def page_guard(request: Request):
+    """Combined page-access check: sign-in plus onboarding/monthly-setup
+    state. Returns a RedirectResponse when the user must go elsewhere."""
+    redirect = require_user_page(request)
+    if redirect:
+        return redirect
+    with get_conn() as conn:
+        return require_onboarding_redirect(conn, get_user_id(request))
 
 
 # ---------------------------------------------------------------------------
@@ -358,29 +424,25 @@ def api_onboarding_status(request: Request):
         return {"onboarded": is_onboarded(conn, uid)}
 
 
+def save_month_plan(conn, uid: int, month: str, budget: float, savings_goal: float):
+    """The shared core of onboarding and the per-month setup: store the
+    month's budget + savings goal, materialise any due recurring copies,
+    and mark the month as set up."""
+    set_budget(conn, uid, month, budget)
+    set_savings_goal(conn, uid, savings_goal)
+    apply_recurring(conn, uid, month)
+    set_setup_month(conn, uid, month)
+
+
 @app.post("/api/onboarding")
 def api_onboarding_save(request: Request, payload: OnboardingIn):
     uid = require_user_api(request)
     today = date.today()
-    month = today.strftime("%Y-%m")
+    month = current_month()
     dim = days_in_month(month)
 
     with get_conn() as conn:
-        # 1) Monthly budget
-        conn.execute(
-            "INSERT INTO budgets (user_id, month, amount) VALUES (?, ?, ?) "
-            "ON CONFLICT(user_id, month) DO UPDATE SET amount=excluded.amount",
-            (uid, month, payload.budget),
-        )
-
-        # 2) Savings goal (stored as a setting; carries across months)
-        conn.execute(
-            "INSERT INTO settings (user_id, key, value) VALUES (?, ?, ?) "
-            "ON CONFLICT(user_id, key) DO UPDATE SET value=excluded.value",
-            (uid, "savings_goal", str(payload.savings_goal or 0)),
-        )
-
-        # 3) Recurring spends — create a category (if new) + a recurring template
+        # Recurring spends — create a category (if new) + a recurring template
         for item in payload.recurring:
             cat = conn.execute(
                 "SELECT id FROM categories WHERE user_id=? AND name=?", (uid, item.name)
@@ -399,29 +461,18 @@ def api_onboarding_save(request: Request, payload: OnboardingIn):
             # Anchor the template in the previous month so the template row is
             # never counted in the current month's spend — only its monthly
             # copy (materialised by apply_recurring) is.
-            y, m = today.year, today.month
-            m -= 1
-            if m == 0:
-                m = 12
-                y -= 1
-            anchor = f"{y:04d}-{m:02d}-{min(day, days_in_month(f'{y:04d}-{m:02d}')):02d}"
+            prev_last = today.replace(day=1) - timedelta(days=1)
+            anchor = prev_last.replace(day=min(day, prev_last.day)).isoformat()
             conn.execute(
                 "INSERT INTO transactions (user_id, category_id, amount, description, date, type, is_recurring) "
                 "VALUES (?,?,?,?,?,?,1)",
                 (uid, cat_id, item.amount, item.description or item.name, anchor, "expense"),
             )
 
-        # Materialise this month's copies for any recurring that is already due
-        apply_recurring(conn, uid, month)
-
-        # 4) Flip the onboarded flag and mark this month as set up so the
-        # user is not immediately bounced to /setup after onboarding.
-        conn.execute(
-            "INSERT INTO settings (user_id, key, value) VALUES (?, ?, ?) "
-            "ON CONFLICT(user_id, key) DO UPDATE SET value=excluded.value",
-            (uid, "onboarded", "1"),
-        )
-        set_setup_month(conn, uid, month)
+        # Budget + savings + this month's recurring copies + setup flag, then
+        # mark the one-time onboarding as done.
+        save_month_plan(conn, uid, month, payload.budget, payload.savings_goal)
+        set_setting(conn, uid, "onboarded", "1")
     return {"ok": True}
 
 
@@ -459,54 +510,26 @@ def api_me(request: Request):
 
 @app.get("/")
 def dashboard_page(request: Request):
-    redirect = require_user_page(request)
-    if redirect:
-        return redirect
-    uid = get_user_id(request)
-    with get_conn() as conn:
-        redirect = require_onboarding_redirect(conn, uid)
-        if redirect:
-            return redirect
-    return templates.TemplateResponse(request, "dashboard.html", {"active": "dashboard"})
+    return page_guard(request) or templates.TemplateResponse(
+        request, "dashboard.html", {"active": "dashboard"})
 
 
 @app.get("/transactions")
 def transactions_page(request: Request):
-    redirect = require_user_page(request)
-    if redirect:
-        return redirect
-    uid = get_user_id(request)
-    with get_conn() as conn:
-        redirect = require_onboarding_redirect(conn, uid)
-        if redirect:
-            return redirect
-    return templates.TemplateResponse(request, "transactions.html", {"active": "transactions"})
+    return page_guard(request) or templates.TemplateResponse(
+        request, "transactions.html", {"active": "transactions"})
 
 
 @app.get("/analytics")
 def analytics_page(request: Request):
-    redirect = require_user_page(request)
-    if redirect:
-        return redirect
-    uid = get_user_id(request)
-    with get_conn() as conn:
-        redirect = require_onboarding_redirect(conn, uid)
-        if redirect:
-            return redirect
-    return templates.TemplateResponse(request, "analytics.html", {"active": "analytics"})
+    return page_guard(request) or templates.TemplateResponse(
+        request, "analytics.html", {"active": "analytics"})
 
 
 @app.get("/recurring")
 def recurring_page(request: Request):
-    redirect = require_user_page(request)
-    if redirect:
-        return redirect
-    uid = get_user_id(request)
-    with get_conn() as conn:
-        redirect = require_onboarding_redirect(conn, uid)
-        if redirect:
-            return redirect
-    return templates.TemplateResponse(request, "recurring.html", {"active": "recurring"})
+    return page_guard(request) or templates.TemplateResponse(
+        request, "recurring.html", {"active": "recurring"})
 
 
 @app.get("/setup")
@@ -518,7 +541,7 @@ def setup_page(request: Request):
     if not uid:
         return RedirectResponse("/login")
     today = date.today()
-    month = today.strftime("%Y-%m")
+    month = current_month()
     month_label = today.strftime("%B %Y")
     with get_conn() as conn:
         if not is_onboarded(conn, uid):
@@ -547,15 +570,8 @@ def setup_page(request: Request):
 
 @app.get("/categories")
 def categories_page(request: Request):
-    redirect = require_user_page(request)
-    if redirect:
-        return redirect
-    uid = get_user_id(request)
-    with get_conn() as conn:
-        redirect = require_onboarding_redirect(conn, uid)
-        if redirect:
-            return redirect
-    return templates.TemplateResponse(request, "categories.html", {"active": "categories"})
+    return page_guard(request) or templates.TemplateResponse(
+        request, "categories.html", {"active": "categories"})
 
 
 # ---------------------------------------------------------------------------
@@ -575,11 +591,7 @@ def api_update_settings(request: Request, payload: SettingsIn):
     uid = require_user_api(request)
     with get_conn() as conn:
         for k, v in payload.model_dump(exclude_none=True).items():
-            conn.execute(
-                "INSERT INTO settings (user_id, key, value) VALUES (?, ?, ?) "
-                "ON CONFLICT(user_id, key) DO UPDATE SET value=excluded.value",
-                (uid, k, v),
-            )
+            set_setting(conn, uid, k, v)
     return {"ok": True}
 
 
@@ -633,11 +645,7 @@ def api_set_budget(request: Request, payload: BudgetIn):
     with get_conn() as conn:
         if payload.month < account_start_month(conn, uid):
             raise HTTPException(400, "Can't set a budget for a month before your account started.")
-        conn.execute(
-            "INSERT INTO budgets (user_id, month, amount) VALUES (?, ?, ?) "
-            "ON CONFLICT(user_id, month) DO UPDATE SET amount=excluded.amount",
-            (uid, payload.month, payload.amount),
-        )
+        set_budget(conn, uid, payload.month, payload.amount)
     return {"ok": True}
 
 
@@ -652,11 +660,7 @@ def api_get_savings(request: Request):
 def api_set_savings(request: Request, payload: SavingsIn):
     uid = require_user_api(request)
     with get_conn() as conn:
-        conn.execute(
-            "INSERT INTO settings (user_id, key, value) VALUES (?, ?, ?) "
-            "ON CONFLICT(user_id, key) DO UPDATE SET value=excluded.value",
-            (uid, "savings_goal", str(max(payload.savings_goal or 0, 0))),
-        )
+        set_savings_goal(conn, uid, payload.savings_goal)
     return {"ok": True}
 
 
@@ -666,21 +670,8 @@ def api_setup(request: Request, payload: SetupIn):
     mark the current month as set up so the user isn't prompted again
     until the 1st of next month."""
     uid = require_user_api(request)
-    month = current_month()
     with get_conn() as conn:
-        conn.execute(
-            "INSERT INTO budgets (user_id, month, amount) VALUES (?, ?, ?) "
-            "ON CONFLICT(user_id, month) DO UPDATE SET amount=excluded.amount",
-            (uid, month, payload.budget),
-        )
-        conn.execute(
-            "INSERT INTO settings (user_id, key, value) VALUES (?, ?, ?) "
-            "ON CONFLICT(user_id, key) DO UPDATE SET value=excluded.value",
-            (uid, "savings_goal", str(max(payload.savings_goal or 0, 0))),
-        )
-        # Materialise this month's recurring copies for any that are already due.
-        apply_recurring(conn, uid, month)
-        set_setup_month(conn, uid, month)
+        save_month_plan(conn, uid, current_month(), payload.budget, payload.savings_goal)
     return {"ok": True}
 
 
@@ -708,14 +699,13 @@ def api_summary(request: Request, month: str = None):
         ).fetchone()["s"]
 
         rec_committed = recurring_committed(conn, uid, "expense")
-        rec_applied = recurring_applied_in_month(conn, uid, month)
+        rec_applied = recurring_applied(conn, uid, f"{month}%")
 
         discretionary_spent = max(spent - rec_applied, 0.0)
         free_pool = budget - savings_goal - rec_committed
         fixed_daily = free_pool / days_in_month(month) if days_in_month(month) else 0.0
         remaining_free = free_pool - discretionary_spent
 
-        balance = budget + income - spent
         percent_used = round((spent / budget) * 100, 1) if budget > 0 else 0
 
         today = date.today()
@@ -724,21 +714,27 @@ def api_summary(request: Request, month: str = None):
         days_left = (dim - today.day + 1) if is_current else dim
         safe_per_day = round(remaining_free / days_left, 2) if days_left > 0 and remaining_free > 0 else 0.0
 
-        # ---- Daily color coding ----
+        # ---- Daily color coding & streak ----
         # The reference point is `fixed_daily`: (budget − recurring − savings) /
-        # days in month. Today's *discretionary* spend (today's spend minus any
-        # recurring that landed today) is compared against it:
+        # days in month. A day's *discretionary* spend (total minus recurring
+        # that landed that day) is compared against it:
         #   over  → red,   same → green,   under → blue
-        # The displayed "safe to spend / day" number is dynamic (it shrinks as
-        # the month goes on), but the colour always keys off fixed_daily.
-        today_str = today.strftime("%Y-%m-%d")
-        today_total = conn.execute(
-            "SELECT COALESCE(SUM(amount),0) s FROM transactions "
-            "WHERE user_id=? AND type='expense' AND is_recurring=0 AND date=?",
-            (uid, today_str),
-        ).fetchone()["s"] if is_current else 0.0
-        today_recurring = recurring_applied_on_day(conn, uid, today_str) if is_current else 0.0
-        today_discretionary = max(today_total - today_recurring, 0.0)
+        # Per-day totals come from two grouped queries instead of one query
+        # per day walked.
+        if is_current:
+            day_totals = {r["d"]: r["s"] for r in conn.execute(
+                "SELECT date d, COALESCE(SUM(amount),0) s FROM transactions "
+                "WHERE user_id=? AND type='expense' AND is_recurring=0 AND date LIKE ? GROUP BY date",
+                (uid, f"{month}%"),
+            )}
+            rec_by_day = recurring_applied_by_day(conn, uid, month)
+        else:
+            day_totals, rec_by_day = {}, {}
+
+        def discretionary_on(d_str: str) -> float:
+            return max(day_totals.get(d_str, 0.0) - rec_by_day.get(d_str, 0.0), 0.0)
+
+        today_discretionary = discretionary_on(today.strftime("%Y-%m-%d"))
 
         if budget <= 0 or fixed_daily <= 0:
             day_status = "none"
@@ -754,27 +750,22 @@ def api_summary(request: Request, month: str = None):
         if is_current and fixed_daily > 0:
             day_cursor = today
             while day_cursor.strftime("%Y-%m") == month:
-                d_str = day_cursor.strftime("%Y-%m-%d")
-                d_total = conn.execute(
-                    "SELECT COALESCE(SUM(amount),0) s FROM transactions "
-                    "WHERE user_id=? AND type='expense' AND is_recurring=0 AND date=?",
-                    (uid, d_str),
-                ).fetchone()["s"]
-                d_rec = recurring_applied_on_day(conn, uid, d_str)
-                if max(d_total - d_rec, 0.0) <= fixed_daily:
+                if discretionary_on(day_cursor.strftime("%Y-%m-%d")) <= fixed_daily:
                     streak += 1
                     day_cursor -= timedelta(days=1)
                 else:
                     break
 
-        if budget <= 0:
-            health = "none"
-        elif percent_used < 70:
-            health = "good"
-        elif percent_used < 100:
-            health = "warning"
+        # Once a month is over, whatever was left of the budget rolls into
+        # that month's savings: saved = goal + leftover. If the user overspent
+        # into the goal, the saved amount shrinks accordingly (never below 0).
+        is_past = month < current_month()
+        if is_past:
+            saved_this_month = max(budget - spent, 0.0)
+            leftover_saved = max(saved_this_month - savings_goal, 0.0)
         else:
-            health = "over"
+            saved_this_month = savings_goal
+            leftover_saved = 0.0
 
         recent = conn.execute(
             "SELECT t.id, t.amount, t.description, t.date, t.type, c.name cat_name, c.icon cat_icon, c.color cat_color "
@@ -788,24 +779,21 @@ def api_summary(request: Request, month: str = None):
             "budget": budget,
             "spent": spent,
             "income": income,
-            "balance": balance,
-            "remaining": balance,
             "percent_used": percent_used,
             "recurring_committed": rec_committed,
             "recurring_applied": rec_applied,
             "recurring_remaining": max(rec_committed - rec_applied, 0.0),
             "savings_goal": savings_goal,
-            "free_pool": free_pool,
-            "discretionary_spent": discretionary_spent,
+            "is_past": is_past,
+            "saved_this_month": saved_this_month,
+            "leftover_saved": leftover_saved,
             "remaining_free": remaining_free,
             "fixed_daily": round(fixed_daily, 2),
-            "today_spent": today_total,
             "today_discretionary": round(today_discretionary, 2),
             "day_status": day_status,
             "days_left": days_left,
             "safe_per_day": safe_per_day,
             "streak": streak,
-            "health": health,
             "recent": [dict(r) for r in recent],
         }
 
@@ -980,12 +968,7 @@ def api_delete_transaction(request: Request, tx_id: int):
                 (uid, row["category_id"], row["description"], row["amount"]),
             ).fetchone()
             if template:
-                month = row["date"][:7]
-                conn.execute(
-                    "INSERT INTO recurring_skips (user_id, category_id, description, amount, month) "
-                    "VALUES (?,?,?,?,?) ON CONFLICT(user_id, category_id, description, amount, month) DO NOTHING",
-                    (uid, row["category_id"], row["description"], row["amount"], month),
-                )
+                add_recurring_skip(conn, uid, row, row["date"][:7])
         conn.execute("DELETE FROM transactions WHERE id=? AND user_id=?", (tx_id, uid))
     return {"ok": True}
 
@@ -1007,18 +990,28 @@ def api_delete_transaction(request: Request, tx_id: int):
 def api_list_recurring(request: Request, month: str = None):
     uid = require_user_api(request)
     month = month or current_month()
-    today = date.today()
-    today_str = today.strftime("%Y-%m-%d")
-    dim = days_in_month(month)
+    today_str = date.today().strftime("%Y-%m-%d")
     with get_conn() as conn:
         # Materialise any copies that are due in this month so "completed"
         # reflects reality rather than waiting for /api/summary to run.
         apply_recurring(conn, uid, month)
 
+        # Templates with their category in one query, and all of this month's
+        # copies in another — no per-template lookups.
         recs = conn.execute(
-            "SELECT * FROM transactions WHERE user_id=? AND is_recurring=1 ORDER BY date",
+            "SELECT t.*, c.name cat_name, c.icon cat_icon, c.color cat_color "
+            "FROM transactions t LEFT JOIN categories c ON c.id = t.category_id "
+            "WHERE t.user_id=? AND t.is_recurring=1 ORDER BY t.date",
             (uid,),
         ).fetchall()
+        copies = {
+            (c["category_id"], c["description"], c["amount"]): c
+            for c in conn.execute(
+                "SELECT id, date, category_id, description, amount FROM transactions "
+                "WHERE user_id=? AND is_recurring=0 AND date LIKE ?",
+                (uid, f"{month}%"),
+            )
+        }
 
         # Dedupe by the same key apply_recurring uses (category + description +
         # amount) so a template created twice doesn't show twice.
@@ -1030,21 +1023,12 @@ def api_list_recurring(request: Request, month: str = None):
                 continue
             seen.add(key)
 
-            day = min(int(r["date"].split("-")[2]), dim)
+            day = scheduled_day(r["date"], month)
             scheduled = f"{month}-{day:02d}"
 
             # "Completed" = any non-template copy exists in this month for
             # this template (the user may have paid it on a different day).
-            copy = conn.execute(
-                "SELECT id, date FROM transactions "
-                "WHERE user_id=? AND category_id=? AND description=? AND amount=? AND is_recurring=0 AND date LIKE ?",
-                (uid, r["category_id"], r["description"], r["amount"], f"{month}%"),
-            ).fetchone()
-
-            cat = conn.execute(
-                "SELECT name, icon, color FROM categories WHERE id=?", (r["category_id"],)
-            ).fetchone()
-
+            copy = copies.get(key)
             if copy:
                 status = "completed"
             elif scheduled < today_str:
@@ -1055,9 +1039,9 @@ def api_list_recurring(request: Request, month: str = None):
             items.append({
                 "id": r["id"],
                 "category_id": r["category_id"],
-                "cat_name": cat["name"] if cat else "",
-                "cat_icon": cat["icon"] if cat else "",
-                "cat_color": cat["color"] if cat else "",
+                "cat_name": r["cat_name"] or "",
+                "cat_icon": r["cat_icon"] or "",
+                "cat_color": r["cat_color"] or "",
                 "amount": r["amount"],
                 "description": r["description"],
                 "type": r["type"],
@@ -1091,11 +1075,7 @@ def api_pay_recurring(request: Request, template_id: int, month: str = None):
         if not r:
             raise HTTPException(404, "Recurring payment not found")
         # Don't duplicate: if any copy exists in this month already, stop.
-        exists = conn.execute(
-            "SELECT id FROM transactions "
-            "WHERE user_id=? AND category_id=? AND description=? AND amount=? AND is_recurring=0 AND date LIKE ?",
-            (uid, r["category_id"], r["description"], r["amount"], f"{month}%"),
-        ).fetchone()
+        exists = find_recurring_copy(conn, uid, r, month)
         if exists:
             return {"ok": True, "already": True, "id": exists["id"]}
         # Date the copy as today when paying within the current month;
@@ -1103,18 +1083,14 @@ def api_pay_recurring(request: Request, template_id: int, month: str = None):
         if is_current:
             copy_date = today_str
         else:
-            day = min(int(r["date"].split("-")[2]), days_in_month(month))
-            copy_date = f"{month}-{day:02d}"
+            copy_date = f"{month}-{scheduled_day(r['date'], month):02d}"
         cur = conn.execute(
             "INSERT INTO transactions (user_id, category_id, amount, description, date, type, is_recurring) "
             "VALUES (?,?,?,?,?,?,0)",
             (uid, r["category_id"], r["amount"], r["description"], copy_date, r["type"]),
         )
         # Clear any earlier "mark unpaid" for this month so re-paying sticks.
-        conn.execute(
-            "DELETE FROM recurring_skips WHERE user_id=? AND category_id=? AND description=? AND amount=? AND month=?",
-            (uid, r["category_id"], r["description"], r["amount"], month),
-        )
+        clear_recurring_skip(conn, uid, r, month)
         return {"ok": True, "id": cur.lastrowid}
 
 
@@ -1137,11 +1113,7 @@ def api_unpay_recurring(request: Request, template_id: int, month: str = None):
             "AND is_recurring=0 AND date LIKE ?",
             (uid, r["category_id"], r["description"], r["amount"], f"{month}%"),
         )
-        conn.execute(
-            "INSERT INTO recurring_skips (user_id, category_id, description, amount, month) VALUES (?,?,?,?,?) "
-            "ON CONFLICT(user_id, category_id, description, amount, month) DO NOTHING",
-            (uid, r["category_id"], r["description"], r["amount"], month),
-        )
+        add_recurring_skip(conn, uid, r, month)
     return {"ok": True}
 
 

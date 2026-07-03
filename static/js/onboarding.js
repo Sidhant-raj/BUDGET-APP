@@ -2,8 +2,12 @@ document.addEventListener("DOMContentLoaded", () => {
   const currency = window.__CURRENCY__ || "₹";
   document.getElementById("cur-1").textContent = currency;
   document.getElementById("cur-3").textContent = currency;
+  // Keep the shared formatter in sync with the server-provided currency so
+  // fmt below (Budgetly.fmt) renders the same symbol as the page chrome.
+  Budgetly.setCurrency(currency);
+  const fmt = Budgetly.fmt;
 
-  const REC_COLORS = ["#6C5CE7", "#FF6B6B", "#00C896", "#FFB020", "#3AB0FF", "#FF6FA5", "#5C6AC4", "#8FCB4E"];
+  const REC_COLORS = Budgetly.CREATE_COLORS;
   const NEW_ICONS = ["🔁", "💳", "📱", "🏋️", "🚗", "🎓", "🐾", "☂️", "🎵", "📺"];
   const allCats = (window.__ONBOARD_CATEGORIES__ || []).filter((c) => c.kind === "expense");
 
@@ -19,10 +23,6 @@ document.addEventListener("DOMContentLoaded", () => {
     dots.forEach((d) => d.classList.toggle("active", Number(d.dataset.step) === n));
     dots.forEach((d) => d.classList.toggle("done", Number(d.dataset.step) < n));
     progressFill.style.width = `${((n - 1) / 2) * 100}%`;
-  }
-
-  function fmt(n) {
-    return `${currency}${Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
   }
 
   // ---- Step 1 ----
@@ -143,9 +143,6 @@ document.addEventListener("DOMContentLoaded", () => {
       renderMenu();
       catMenu.classList.toggle("hidden");
     });
-    document.addEventListener("click", (e) => {
-      if (!row.querySelector(".rec-cat-picker").contains(e.target)) catMenu.classList.add("hidden");
-    });
 
     newNameInput.addEventListener("input", syncState);
     newIconInput.addEventListener("input", () => { renderBtn(); });
@@ -163,6 +160,14 @@ document.addEventListener("DOMContentLoaded", () => {
     recList.appendChild(row);
     renderBtn();
   }
+
+  // One delegated outside-click handler closes any open category menu —
+  // rows don't each register (and leak) their own document listener.
+  document.addEventListener("click", (e) => {
+    document.querySelectorAll(".rec-cat-menu:not(.hidden)").forEach((menu) => {
+      if (!menu.closest(".rec-cat-picker").contains(e.target)) menu.classList.add("hidden");
+    });
+  });
 
   document.getElementById("add-recurring").addEventListener("click", () => addRecurringRow());
 

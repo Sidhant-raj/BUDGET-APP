@@ -53,16 +53,20 @@ document.addEventListener("DOMContentLoaded", () => {
     const recPaidPct = recTotal > 0 ? Math.min((recPaid / recTotal) * 100, 100) : 0;
     document.getElementById("rec-paid-bar").style.width = `${recPaidPct}%`;
     // Remaining = budget − recurring − savings − discretionary spent (the free pool left to spend).
-    document.getElementById("stat-remaining").textContent = Budgetly.fmt(s.remaining_free);
+    // Goes negative (and red) when the user overspends past their budget.
+    const remEl = document.getElementById("stat-remaining");
+    remEl.textContent = Budgetly.fmt(s.remaining_free);
+    remEl.classList.toggle("stat-danger", s.remaining_free < 0);
+    remEl.classList.toggle("stat-good", s.remaining_free >= 0);
     document.getElementById("stat-percent").textContent = `${s.percent_used}% of budget used`;
-    document.getElementById("safe-per-day").textContent = Budgetly.fmt(s.safe_per_day);
+    const ringVal = document.getElementById("safe-per-day");
+    ringVal.textContent = Budgetly.fmt(s.safe_per_day);
     document.getElementById("days-left-label").textContent = `${s.days_left} day${s.days_left === 1 ? "" : "s"} left`;
     document.getElementById("streak-pill").textContent = `🔥 ${s.streak} day streak`;
 
     // Daily color-coding: ring colour keys off fixed_daily vs today's spend.
     const statusEl = document.getElementById("day-status-pill");
     const ring = document.getElementById("ring-fill");
-    const ringVal = document.getElementById("safe-per-day");
     const status = s.day_status || "none";
     statusEl.className = `day-status-pill ${status}`;
     statusEl.textContent = {
@@ -87,14 +91,29 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function renderSavings(s) {
     const stat = document.getElementById("savings-stat");
-    // Hide the savings stat entirely if the user has no goal (optional feature).
-    if (!s.savings_goal || s.savings_goal <= 0) {
+    // For a finished month the backend rolls leftover budget into savings
+    // (saved_this_month = goal + leftover); the current month shows the goal.
+    const saved = s.is_past ? s.saved_this_month : s.savings_goal;
+    // Hide the savings card entirely if there's nothing to show (optional feature).
+    if ((!s.savings_goal || s.savings_goal <= 0) && (!saved || saved <= 0)) {
       stat.style.display = "none";
       return;
     }
     stat.style.display = "";
-    // Just the amount being set aside this month + an edit button.
-    document.getElementById("stat-savings").textContent = Budgetly.fmt(s.savings_goal);
+    document.getElementById("savings-label").textContent =
+      s.is_past ? "🎯 Saved this month" : "🎯 Saving this month";
+    document.getElementById("stat-savings").textContent = Budgetly.fmt(saved);
+
+    const hint = document.getElementById("savings-hint");
+    if (s.is_past && s.leftover_saved > 0) {
+      hint.textContent = `${Budgetly.fmt(s.savings_goal)} goal + ${Budgetly.fmt(s.leftover_saved)} leftover added`;
+    } else if (s.is_past && saved < s.savings_goal) {
+      hint.textContent = "Overspending cut into this month's savings";
+    } else {
+      hint.textContent = "Set aside from this month's budget";
+    }
+    // Editing the goal only makes sense for the current month.
+    document.getElementById("edit-savings-btn").style.display = s.is_past ? "none" : "";
   }
 
   function renderRecent(items) {

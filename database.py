@@ -57,11 +57,6 @@ CREATE TABLE IF NOT EXISTS settings (
     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
-CREATE TABLE IF NOT EXISTS meta (
-    key TEXT PRIMARY KEY,
-    value TEXT
-);
-
 -- Records a user explicitly undoing a recurring payment for a given month,
 -- identified by the template's content (not its row id, to match the
 -- content-based dedup used everywhere else recurring copies are matched).
@@ -110,31 +105,18 @@ def get_conn():
         conn.close()
 
 
-def _get_meta(conn, key, default=None):
-    row = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
-    return row["value"] if row else default
-
-
-def _set_meta(conn, key, value):
-    conn.execute(
-        "INSERT INTO meta (key, value) VALUES (?, ?) "
-        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        (key, value),
-    )
-
-
 def init_db():
     with get_conn() as conn:
         conn.executescript(SCHEMA)
-        # Versioned migrations. v1: mark every user that already existed before
-        # the onboarding feature as onboarded, so they are not forced through it.
-        version = int(_get_meta(conn, "schema_version", "0") or 0)
+        # Versioned migrations, tracked with SQLite's built-in user_version.
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
         if version < 1:
+            # v1: mark every user that already existed before the onboarding
+            # feature as onboarded, so they are not forced through it.
             conn.execute(
                 "INSERT OR IGNORE INTO settings (user_id, key, value) "
                 "SELECT id, 'onboarded', '1' FROM users"
             )
-            _set_meta(conn, "schema_version", "1")
         if version < 2:
             # v2: per-month setup tracking. Seed setup_month for users who
             # were already onboarded before this feature shipped, using the
@@ -148,7 +130,8 @@ def init_db():
                 "WHERE key='onboarded' AND value='1'",
                 (this_month,),
             )
-            _set_meta(conn, "schema_version", "2")
+        if version < 2:
+            conn.execute("PRAGMA user_version = 2")
 
 
 # ---------------------------------------------------------------------------

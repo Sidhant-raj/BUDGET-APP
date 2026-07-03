@@ -5,11 +5,6 @@ document.addEventListener("DOMContentLoaded", () => {
     missed: `<span class="status-pill missed">! Missed</span>`,
   };
 
-  function amt(t) {
-    const sign = t.type === "income" ? "+" : "-";
-    return `<span class="tx-amount ${t.type}">${sign}${Budgetly.fmt(t.amount)}</span>`;
-  }
-
   async function loadRecurring() {
     const month = Budgetly.getMonth();
     const rows = await Budgetly.api(`/api/recurring?month=${month}`);
@@ -48,12 +43,12 @@ document.addEventListener("DOMContentLoaded", () => {
           : `${r.scheduled_date}`;
         return `
       <tr>
-        <td class="rec-date-cell">${dateCell}</td>
-        <td><span class="tx-cat-chip"><span class="tx-cat-dot" style="background:${r.cat_color}"></span>${r.cat_icon} ${r.cat_name}</span></td>
-        <td>${r.description || "<span style='color:var(--text-muted)'>—</span>"}</td>
-        <td class="right">${amt(r)}</td>
-        <td>${STATUS_PILL[r.status]}</td>
-        <td>
+        <td class="cell-date rec-date-cell">${dateCell}</td>
+        <td class="cell-cat">${Budgetly.catChip(r)}</td>
+        <td class="cell-desc">${r.description || "<span style='color:var(--text-muted)'>—</span>"}</td>
+        <td class="cell-amount right">${Budgetly.amountCell(r)}</td>
+        <td class="cell-status">${STATUS_PILL[r.status]}</td>
+        <td class="cell-actions">
           <div class="row-actions">
             ${r.status === "completed"
               ? `<button class="btn-ghost rec-unpay-btn" data-id="${r.id}">Mark unpaid</button>`
