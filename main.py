@@ -7,7 +7,7 @@ from pathlib import Path
 from datetime import date, timedelta
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import StreamingResponse, RedirectResponse
+from fastapi.responses import StreamingResponse, RedirectResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi.requests import Request
@@ -37,6 +37,21 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
 
 
+@app.get("/sw.js")
+@app.head("/sw.js")
+def service_worker():
+    """Serve the PWA service worker from the root path — a service worker can
+    only control pages at or below its own URL, so /static/sw.js would be
+    scoped to /static/ only. Cache-Control: no-cache makes browsers re-check
+    it on every load, so a deployed new version (with a bumped CACHE_VERSION)
+    takes effect without users hard-refreshing."""
+    return FileResponse(
+        Path(__file__).parent / "static" / "sw.js",
+        media_type="text/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
 # ---------------------------------------------------------------------------
 # Auth helpers
 # ---------------------------------------------------------------------------
@@ -53,9 +68,14 @@ def require_user_api(request: Request) -> int:
 
 
 def require_user_page(request: Request):
-    """Returns a RedirectResponse if not logged in, else None."""
-    if not get_user_id(request):
+    """Returns a RedirectResponse if not logged in, else None. Also records
+    today as a visited day for this user, which the spending streak uses to
+    tell "no spending" apart from "didn't open the app"."""
+    uid = get_user_id(request)
+    if not uid:
         return RedirectResponse("/login")
+    with get_conn() as conn:
+        record_login(conn, uid)
     return None
 
 
@@ -159,6 +179,34 @@ def current_month() -> str:
 def days_in_month(month: str) -> int:
     y, m = map(int, month.split("-"))
     return calendar.monthrange(y, m)[1]
+
+
+def record_login(conn, user_id: int):
+    """Mark today as a visited day for this user (idempotent)."""
+    conn.execute(
+        "INSERT OR IGNORE INTO logins (user_id, date) VALUES (?, ?)",
+        (user_id, date.today().isoformat()),
+    )
+
+
+def logged_in_days(conn, user_id: int, month: str) -> set:
+    """Set of 'YYYY-MM-DD' strings this user visited the app in the month."""
+    return {
+        r["date"]
+        for r in conn.execute(
+            "SELECT date FROM logins WHERE user_id=? AND date LIKE ?", (user_id, f"{month}%")
+        )
+    }
+
+
+def account_created_date(conn, user_id: int) -> date:
+    """The exact signup date (day granularity), used to stop day-by-day
+    calculations — like the spending streak — from crediting days before the
+    account existed."""
+    row = conn.execute("SELECT created_at FROM users WHERE id=?", (user_id,)).fetchone()
+    if row and row["created_at"]:
+        return date.fromisoformat(row["created_at"][:10])
+    return date.today()
 
 
 def account_start_month(conn, user_id: int) -> str:
@@ -764,12 +812,19 @@ def api_summary(request: Request, month: str = None):
         else:
             day_status = "same"
 
-        # Streak: consecutive days (ending today) you stayed within fixed_daily.
+        # Streak: consecutive days (ending today) you both visited the app
+        # AND stayed within fixed_daily. A day with no visit breaks the streak
+        # just like a day of overspending does — otherwise skipping the app
+        # (zero spend, trivially "within budget") would silently preserve it.
+        # Never walks earlier than signup either, for the same reason.
         streak = 0
         if is_current and fixed_daily > 0:
+            start_date = account_created_date(conn, uid)
+            visited = logged_in_days(conn, uid, month)
             day_cursor = today
-            while day_cursor.strftime("%Y-%m") == month:
-                if discretionary_on(day_cursor.strftime("%Y-%m-%d")) <= fixed_daily:
+            while day_cursor.strftime("%Y-%m") == month and day_cursor >= start_date:
+                d_str = day_cursor.strftime("%Y-%m-%d")
+                if d_str in visited and discretionary_on(d_str) <= fixed_daily:
                     streak += 1
                     day_cursor -= timedelta(days=1)
                 else:

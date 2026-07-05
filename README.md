@@ -38,6 +38,46 @@ static/css/style.css    Design system + all styling
 static/js/              common.js (shared utils, category picker) + one JS file per page
 ```
 
+## Install as an app (PWA)
+
+Budgetly is an installable Progressive Web App: it ships a web manifest
+(`static/manifest.json`), app icons (`static/icons/`), and a service worker
+(`static/sw.js`, served from `/sw.js`).
+
+> **HTTPS required.** Browsers only allow service workers / install prompts on
+> secure origins. `http://localhost` (or `127.0.0.1`) is treated as secure for
+> development, but a deployed instance must be behind HTTPS or it won't be
+> installable.
+
+### Test installability locally
+1. `uvicorn main:app --reload` and open http://localhost:8000 in Chrome/Edge.
+2. Open DevTools → **Application** tab:
+   - **Manifest** — should show "Budgetly" with the two icons and no errors.
+   - **Service Workers** — `/sw.js` should be *activated and running*.
+3. An install icon appears in the address bar (or ⋮ menu → "Install Budgetly").
+
+### How users install it
+- **Android (Chrome/Edge):** visiting the site shows an automatic "Add
+  Budgetly to Home screen" prompt (or ⋮ menu → *Install app*). It opens
+  full-screen in standalone mode like a native app.
+- **iOS (Safari):** no automatic prompt — tap the **Share** button →
+  **Add to Home Screen**. The `apple-touch-icon` and status-bar meta tags in
+  the templates make it look right once added.
+
+### Deploying new static assets
+The service worker caches CSS/JS/icons with a versioned cache name. When you
+deploy changes to anything under `static/`, bump the version in
+`static/sw.js`:
+
+```js
+const CACHE_VERSION = "v2"; // was "v1"
+```
+
+`/sw.js` is served with `Cache-Control: no-cache`, so browsers pick up the new
+worker on the next visit; the old cache is deleted automatically on activate.
+Page HTML and `/api/` responses are never cached-first (pages are
+network-first, the API is network-only), so day-to-day data is always fresh.
+
 ## Notes on accounts
 - Passwords are hashed with PBKDF2-SHA256 (no plaintext storage).
 - Sessions are signed cookies (30-day expiry); the signing secret is generated on first run and saved to `.session_secret` so you stay logged in across restarts. Delete that file to invalidate all sessions.

@@ -71,6 +71,16 @@ CREATE TABLE IF NOT EXISTS recurring_skips (
     PRIMARY KEY (user_id, category_id, description, amount, month),
     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
 );
+
+-- One row per day a user visits any page. The daily spending streak breaks
+-- on a day with no visit here, not just on a day of overspending — so
+-- skipping the app entirely doesn't silently preserve the streak.
+CREATE TABLE IF NOT EXISTS logins (
+    user_id INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    PRIMARY KEY (user_id, date),
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
 """
 
 DEFAULT_CATEGORIES = [
