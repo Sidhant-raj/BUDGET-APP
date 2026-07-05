@@ -37,12 +37,12 @@
 
     <form id="register-form" class="auth-form hidden">
       <label>Username
-        <input type="text" id="register-username" autocomplete="username" minlength="3" required>
+        <input type="text" id="register-username" autocomplete="username" minlength="3" maxlength="10" pattern="[A-Za-z0-9_.]+" title="Letters, numbers, &quot;_&quot; and &quot;.&quot; only — no &quot;@&quot;" required>
       </label>
       <label>Password
         <input type="password" id="register-password" autocomplete="new-password" minlength="4" required>
       </label>
-      <p class="auth-hint">3+ characters for username, 4+ for password. That's it — this is your local budget, no email needed.</p>
+      <p class="auth-hint">Username: 3–10 characters, letters/numbers/"_"/"." only (no "@"). Password: 4+ characters. That's it — this is your local budget, no email needed.</p>
       <button type="submit" class="btn-primary auth-submit">Create account</button>
       <p class="auth-error" id="register-error"></p>
     </form>

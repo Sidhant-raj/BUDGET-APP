@@ -12,6 +12,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi.requests import Request
 from starlette.middleware.sessions import SessionMiddleware
+import re
+
 from pydantic import BaseModel, Field
 
 from database import get_conn, init_db, hash_password, verify_password, seed_defaults_for_user
@@ -62,8 +64,23 @@ def require_user_page(request: Request):
 # ---------------------------------------------------------------------------
 
 class AuthIn(BaseModel):
-    username: str = Field(min_length=3, max_length=32)
-    password: str = Field(min_length=4, max_length=128)
+    username: str = Field(min_length=1, max_length=32)
+    password: str = Field(min_length=1, max_length=128)
+
+
+# Username rule enforced at signup only (existing accounts keep working
+# under the old, looser rule when logging in): letters, digits, "_" and "."
+# only — no "@" — case-insensitive, max 10 characters.
+USERNAME_RE = re.compile(r"^[a-z0-9_.]+$")
+
+
+def validate_new_username(raw: str) -> str:
+    username = raw.strip().lower()
+    if not (3 <= len(username) <= 10):
+        raise HTTPException(400, "Username must be 3–10 characters.")
+    if not USERNAME_RE.match(username):
+        raise HTTPException(400, 'Username can only contain letters, numbers, "_" and "." — no "@".')
+    return username
 
 
 class CategoryIn(BaseModel):
@@ -380,7 +397,9 @@ def login_page(request: Request):
 
 @app.post("/api/register")
 def api_register(request: Request, payload: AuthIn):
-    username = payload.username.strip().lower()
+    username = validate_new_username(payload.username)
+    if len(payload.password) < 4:
+        raise HTTPException(400, "Password must be at least 4 characters.")
     with get_conn() as conn:
         exists = conn.execute("SELECT id FROM users WHERE username=?", (username,)).fetchone()
         if exists:
